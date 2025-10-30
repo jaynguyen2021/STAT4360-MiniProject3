@@ -1,0 +1,148 @@
+---
+title: ""
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+\begin{center}
+\textbf{\huge Mini Project 3}\\[1em]  % Change size with \Large, \large, etc.
+\textbf{\large of}\\[1em]
+\textbf{\Large Stat 4360}
+\end{center}
+
+```{r, echo=TRUE}
+library(caret)
+
+setwd("/Users/vannguyen/Downloads")
+diabetes <- read.csv("diabetes.csv")
+
+str(diabetes)
+summary(diabetes)
+
+## Question 1(a)
+
+# logistic regression, use all predictors
+fit_logit <- glm(Outcome ~ ., data = diabetes, family = binomial)
+
+# check model
+summary(fit_logit)
+
+# predicted probabilities on training data
+prob <- predict(fit_logit, type = "response")
+
+# classify with cutoff = 0.5
+pred <- ifelse(prob > 0.5, 1, 0)
+
+# confusion matrix: gives error rate, sensitivity, specificity
+confusionMatrix(
+  factor(pred, levels = c(0,1)),
+  factor(diabetes$Outcome, levels = c(0,1)),
+  positive = "1"
+)
+
+
+## Question 1(b) 
+n <- nrow(diabetes)
+pred_cv <- rep(0, n)   # to store predictions
+
+for(i in 1:n){
+  # leave one out
+  train_data <- diabetes[-i, ]
+  test_data <- diabetes[i, , drop=FALSE]
+  
+  # fit model on training
+  fit_i <- glm(Outcome ~ ., data = train_data, family = binomial)
+  
+  # predict on left-out obs
+  prob_i <- predict(fit_i, newdata = test_data, type = "response")
+  pred_cv[i] <- ifelse(prob_i > 0.5, 1, 0)
+}
+
+# confusion matrix for LOOCV
+confusionMatrix(
+  factor(pred_cv, levels = c(0,1)),
+  factor(diabetes$Outcome, levels = c(0,1)),
+  positive = "1"
+)
+
+
+## Question 1(c) 
+library(boot)   # for cv.glm
+
+# define cost function for classification error
+cost_01 <- function(r, pi = 0){
+  # r = actual outcome, pi = predicted probability
+  # if actual =1 but prob <0.5 -> wrong
+  # if actual =0 but prob >=0.5 -> wrong
+  mean((r == 1 & pi < 0.5) | (r == 0 & pi >= 0.5))
+}
+
+# cv.glm with LOOCV and 0/1 loss
+cv_out <- cv.glm(data = diabetes, glmfit = fit_logit,
+                 cost = cost_01, K = nrow(diabetes))
+
+# check results
+cv_out$delta
+```
+
+```{r, echo=TRUE}
+## Question 2(b) 
+oxy <- read.table("oxygen_saturation.txt", header = TRUE)
+
+str(oxy)
+summary(oxy)
+
+# compute differences
+D <- oxy$osm - oxy$pos
+absD <- abs(D)
+
+# point estimate of theta (90th percentile)
+theta_hat <- quantile(absD, 0.9)
+theta_hat
+
+# bootstrap
+set.seed(1)
+B <- 1000
+n <- length(absD)
+theta_boot <- rep(0, B)
+
+for(b in 1:B){
+  idx <- sample(1:n, size = n, replace = TRUE)
+  boot_sample <- absD[idx]
+  theta_boot[b] <- quantile(boot_sample, 0.9)
+}
+
+# compute bias, standard error, and 95% upper bound
+bias <- mean(theta_boot) - theta_hat
+se <- sd(theta_boot)
+upper95 <- quantile(theta_boot, 0.95)
+
+theta_hat; bias; se; upper95
+
+
+## Question 2(c)
+
+# function to compute 90th percentile of |D|
+theta_fun <- function(data, indices){
+  d <- data[indices]   # resample
+  return(quantile(abs(d), 0.9))
+}
+
+# run bootstrap
+set.seed(1)
+boot_out <- boot(data = D, statistic = theta_fun, R = 1000)
+
+# bootstrap results
+boot_out
+
+# bias, standard error from boot object
+boot_out$t0       # original estimate
+mean(boot_out$t) - boot_out$t0   # bias
+sd(boot_out$t)    # standard error
+
+# percentile 95% upper bound
+boot.ci(boot_out, type = "perc")
+```
